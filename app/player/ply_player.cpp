@@ -36,11 +36,28 @@
 namespace lidar_odometry {
 namespace app {
 
+/**
+ * [功能描述]：使用给定配置运行PLY播放器
+ * 
+ * 这是PLYPlayer的主要执行函数，完成LiDAR里程计处理的完整流程：
+ * 1. 加载YAML配置文件（特征提取、ICP优化、回环检测等参数）
+ * 2. 加载PLY点云文件列表
+ * 3. 初始化可视化器和估计器
+ * 4. 逐帧处理点云数据（特征提取、位姿估计、回环检测）
+ * 5. 保存轨迹结果（KITTI或TUM格式）
+ * 6. 等待用户关闭可视化窗口
+ * 
+ * @param config：播放器配置结构体，包含数据集路径、帧范围、可视化选项等
+ * @return PLYPlayerResult 处理结果，包含成功标志、处理帧数、平均处理时间、错误信息等
+ */
 PLYPlayerResult PLYPlayer::run(const PLYPlayerConfig& config) {
-    PLYPlayerResult result;
+    PLYPlayerResult result;  // 初始化结果结构体
     
     try {
-        // 1. Load configuration
+        // ===================================================================
+        // 步骤1：加载配置文件
+        // ===================================================================
+        // 从YAML文件加载系统配置（特征提取器、ICP优化器、回环检测器等参数）
         util::ConfigManager::instance().load_from_file(config.config_path);
         const auto& system_config = util::ConfigManager::instance().get_config();
         spdlog::info("[PLYPlayer] Successfully loaded configuration from: {}", config.config_path);
@@ -48,11 +65,15 @@ PLYPlayerResult PLYPlayer::run(const PLYPlayerConfig& config) {
 
         spdlog::info("[PLYPlayer] Dataset path: {}", config.dataset_path);
         
-        // 2. Load dataset
+        // ===================================================================
+        // 步骤2：加载数据集
+        // ===================================================================
+        // 根据起始帧、结束帧和跳帧间隔加载PLY点云文件列表
         auto point_cloud_data = load_ply_point_cloud_list(config.dataset_path, 
                                                          config.start_frame, 
                                                          config.end_frame, 
                                                          config.frame_skip);
+        // 检查是否成功加载点云文件
         if (point_cloud_data.empty()) {
             result.error_message = "No PLY files found in dataset";
             return result;
@@ -60,80 +81,100 @@ PLYPlayerResult PLYPlayer::run(const PLYPlayerConfig& config) {
         
         spdlog::info("[PLYPlayer] Loaded {} PLY files", point_cloud_data.size());
         
-        // 3. Initialize systems
+        // ===================================================================
+        // 步骤3：初始化系统组件
+        // ===================================================================
+        // 初始化Pangolin可视化器（如果启用）
         auto viewer = initialize_viewer(config);
+        // 初始化LiDAR里程计估计器（特征提取、ICP优化、回环检测）
         initialize_estimator(system_config);
         
-        // 4. Process frames
+        // ===================================================================
+        // 步骤4：处理所有帧
+        // ===================================================================
+        // 初始化帧处理上下文，用于维护处理状态
         PLYFrameContext context;
-        context.step_mode = config.step_mode;
-        context.auto_play = !config.step_mode;
+        context.step_mode = config.step_mode;      // 单步模式：手动控制帧的处理
+        context.auto_play = !config.step_mode;     // 自动播放模式：连续处理帧
         
         // spdlog::info("[PLYPlayer] Processing frames {} to {} (step mode: {})", 
         //             0, point_cloud_data.size(), config.step_mode ? "enabled" : "disabled");
         
+        // 从第一帧开始处理
         context.current_idx = 0;
         while (context.current_idx < point_cloud_data.size()) {
-            // Handle viewer controls first
+            // -----------------------------------------------------------
+            // 4.1 处理可视化器控制（暂停、继续、单步、退出等）
+            // -----------------------------------------------------------
             if (viewer && !handle_viewer_controls(*viewer, context)) {
-                break;
+                break;  // 用户请求退出
             }
             
-            bool should_process_frame = false;
+            bool should_process_frame = false;  // 标志：是否应该处理当前帧
             
-            // Check processing conditions based on mode
+            // -----------------------------------------------------------
+            // 4.2 根据播放模式决定是否处理当前帧
+            // -----------------------------------------------------------
             if (context.auto_play) {
+                // 自动播放模式：连续处理每一帧
                 should_process_frame = true;
             } else {
+                // 单步模式：等待用户触发下一帧
                 if (context.advance_frame) {
                     should_process_frame = true;
-                    context.advance_frame = false;
+                    context.advance_frame = false;  // 重置单步标志
                 } else {
                     if (viewer) {
-                        // Just sleep briefly as rendering runs in thread
+                        // 渲染在单独的线程中运行，这里只需简短休眠
                     }
                     std::this_thread::sleep_for(std::chrono::milliseconds(30));
-                    continue;
+                    continue;  // 跳过本次循环，等待用户输入
                 }
             }
             
-            // Process frame if ready
+            // -----------------------------------------------------------
+            // 4.3 处理当前帧（如果条件满足）
+            // -----------------------------------------------------------
             if (should_process_frame) {
+                // 获取当前帧的数据信息
                 const auto& current_data = point_cloud_data[context.current_idx];
                 
                 // spdlog::info("[PLYPlayer] Processing frame {}/{}: {}", 
                 //            context.current_idx + 1, point_cloud_data.size(), current_data.filename);
                 
-                // Load point cloud
+                // 从文件加载点云数据
                 auto point_cloud = load_ply_point_cloud(current_data.full_path);
                 if (!point_cloud || point_cloud->empty()) {
                     spdlog::error("[PLYPlayer] Failed to load or empty point cloud: {}", current_data.full_path);
                     context.current_idx++;
-                    continue;
+                    continue;  // 跳过损坏或空的点云文件
                 }
                 
-                // Process through pipeline
+                // 通过LiDAR里程计管道处理点云（特征提取、位姿估计、回环检测）
                 auto processing_time = process_single_frame(point_cloud, context);
-                result.frame_processing_times.push_back(processing_time);
+                result.frame_processing_times.push_back(processing_time);  // 记录处理时间
                 
-                // Update viewer
+                // 更新可视化器显示（点云、轨迹、关键帧等）
                 if (viewer) {
                     update_viewer(*viewer, context, point_cloud);
                 }
                 
-                // Update context
-                context.current_idx++;
-                context.processed_frames++;
-                context.frame_index = current_data.frame_id;
-                context.timestamp = current_data.timestamp;
+                // 更新处理上下文状态
+                context.current_idx++;                      // 移动到下一帧
+                context.processed_frames++;                 // 增加已处理帧计数
+                context.frame_index = current_data.frame_id;  // 更新当前帧ID
+                context.timestamp = current_data.timestamp;   // 更新时间戳
                 
             }
         }
         
-        // 5. Finalize results
-        result.processed_frames = context.processed_frames;
-        result.success = true;
+        // ===================================================================
+        // 步骤5：计算统计结果
+        // ===================================================================
+        result.processed_frames = context.processed_frames;  // 记录总处理帧数
+        result.success = true;  // 标记处理成功
         
+        // 计算平均处理时间（毫秒）
         if (!result.frame_processing_times.empty()) {
             result.average_processing_time_ms = 
                 std::accumulate(result.frame_processing_times.begin(), 
@@ -141,41 +182,52 @@ PLYPlayerResult PLYPlayer::run(const PLYPlayerConfig& config) {
                 result.frame_processing_times.size();
         }
         
-        // 6. Save results
+        // ===================================================================
+        // 步骤6：保存轨迹结果
+        // ===================================================================
         if (config.save_trajectory && !context.estimated_poses.empty()) {
+            // 创建输出目录（如果不存在）
             std::filesystem::create_directories(config.output_directory);
             
+            // 根据格式生成输出文件名
             std::string trajectory_file = config.output_directory + "/trajectory." + config.trajectory_format;
             
+            // 根据指定格式保存轨迹
             if (config.trajectory_format == "tum") {
+                // TUM格式：timestamp tx ty tz qx qy qz qw
                 save_trajectory_tum_format(context, trajectory_file);
             } else {
+                // KITTI格式：r11 r12 r13 tx r21 r22 r23 ty r31 r32 r33 tz
                 save_trajectory_kitti_format(context, trajectory_file);
             }
             
             spdlog::info("[PLYPlayer] Saved trajectory to: {}", trajectory_file);
         }
         
+        // 输出处理完成信息
         spdlog::info("[PLYPlayer] Processing completed successfully!");
         spdlog::info("[PLYPlayer] Processed {} frames in {:.2f}s", 
                     result.processed_frames, 
                     result.average_processing_time_ms * result.processed_frames / 1000.0);
         
-        // Wait for viewer finish if enabled
+        // ===================================================================
+        // 步骤7：等待用户关闭可视化窗口
+        // ===================================================================
         if (viewer) {
             spdlog::info("[PLYPlayer] Processing completed! Close viewer to exit.");
             while (!viewer->should_close()) {
-                // Render runs in thread, no need for explicit call
+                // 渲染在单独的线程中运行，无需显式调用渲染函数
                 std::this_thread::sleep_for(std::chrono::milliseconds(30));
             }
         }
         
     } catch (const std::exception& e) {
+        // 捕获并记录所有异常
         result.error_message = e.what();
         spdlog::error("[PLYPlayer] Exception: {}", e.what());
     }
     
-    return result;
+    return result;  // 返回处理结果
 }
 
 PLYPlayerResult PLYPlayer::run_from_yaml(const std::string& config_path) {
@@ -394,23 +446,44 @@ bool PLYPlayer::parse_ply_header(const std::string& file_path,
     return vertex_count > 0;
 }
 
+/**
+ * [功能描述]：初始化Pangolin可视化器
+ * 
+ * 根据配置创建和初始化3D可视化窗口，用于实时显示点云、轨迹和关键帧等信息。
+ * 可视化器在独立线程中运行渲染循环，本函数会等待渲染线程就绪后返回。
+ * 
+ * 主要步骤：
+ * 1. 检查是否启用可视化
+ * 2. 创建PangolinViewer实例
+ * 3. 初始化OpenGL窗口和渲染上下文
+ * 4. 等待渲染线程启动完成
+ * 
+ * @param config：播放器配置，包含enable_viewer标志、窗口宽度和高度等参数
+ * @return 成功返回可视化器的智能指针，失败或禁用时返回nullptr
+ */
 std::shared_ptr<viewer::PangolinViewer> PLYPlayer::initialize_viewer(const PLYPlayerConfig& config) {
+    // 检查配置中是否启用了可视化功能
     if (!config.enable_viewer) {
-        return nullptr;
+        return nullptr;  // 禁用可视化，直接返回空指针
     }
     
+    // 创建PangolinViewer实例（使用智能指针自动管理内存）
     auto viewer = std::make_shared<viewer::PangolinViewer>();
+    
+    // 初始化可视化器，设置窗口大小并启动渲染线程
     if (viewer->initialize(config.viewer_width, config.viewer_height)) {
         spdlog::info("[PLYPlayer] Viewer initialized successfully");
         
-        // Wait for viewer to be ready
+        // 等待可视化器就绪（渲染线程启动、OpenGL上下文创建完成）
         while (!viewer->is_ready()) {
-            // Render runs in thread, no need for explicit call
+            // 渲染在独立线程中运行，无需在此显式调用渲染函数
+            // 短暂休眠以避免CPU空转（约60fps的间隔）
             std::this_thread::sleep_for(std::chrono::milliseconds(16));
         }
         spdlog::info("[PLYPlayer] Viewer is ready!");
-        return viewer;
+        return viewer;  // 返回已初始化的可视化器
     } else {
+        // 初始化失败（可能是OpenGL环境问题或窗口创建失败）
         spdlog::warn("[PLYPlayer] Failed to initialize viewer");
         return nullptr;
     }
@@ -453,59 +526,92 @@ double PLYPlayer::process_single_frame(std::shared_ptr<lidar_odometry::util::Poi
     return duration.count() / 1000.0; // Convert to milliseconds
 }
 
-// KITTI player 스타일의 viewer 업데이트
+/**
+ * [功能描述]：更新Pangolin可视化器显示内容（KITTI播放器风格）
+ * 
+ * 将当前帧的处理结果同步到3D可视化窗口，包括：
+ * 1. 更新当前帧点云和位姿
+ * 2. 更新局部地图点（用于显示当前关键帧的特征点）
+ * 3. 添加新的关键帧到可视化器
+ * 4. 更新最后一个关键帧（用于局部地图可视化）
+ * 5. 更新ICP调试点云（优化前后的点云对比）
+ * 
+ * @param viewer：Pangolin可视化器引用
+ * @param context：帧处理上下文，包含估计的位姿、当前帧等信息
+ * @param point_cloud：当前帧的原始点云数据
+ */
 void PLYPlayer::update_viewer(viewer::PangolinViewer& viewer,
                              const PLYFrameContext& context,
                              util::PointCloudPtr point_cloud) {
+    // 检查是否有估计的位姿，如果没有则跳过更新
     if (context.estimated_poses.empty()) return;
     
-    // Use the processed LidarFrame from context instead of creating a new one
+    // ===================================================================
+    // 步骤1：更新当前帧点云和位姿
+    // ===================================================================
+    // 优先使用上下文中已处理的LidarFrame（包含特征点等信息）
     if (context.current_lidar_frame) {
+        // 更新可视化器的当前帧显示（点云和位姿）
         viewer.update_current_frame(context.current_lidar_frame);
-        // Add frame to trajectory for dynamic pose updates
+        // 将帧添加到轨迹中，支持动态位姿更新（如回环优化后）
         viewer.add_trajectory_frame(context.current_lidar_frame);
     } else {
+        // 如果上下文中没有LidarFrame，发出警告并创建备用帧
         spdlog::warn("[PLYPlayer] No processed LidarFrame available in context");
-        // Fallback: create new frame with estimated pose
-        Eigen::Matrix4f current_pose = context.estimated_poses.back();
+        
+        // 备用方案：使用估计的位姿和原始点云创建新的LidarFrame
+        Eigen::Matrix4f current_pose = context.estimated_poses.back();  // 获取最新的估计位姿
         auto lidar_frame = std::make_shared<database::LidarFrame>(context.frame_index, context.timestamp, point_cloud);
-        Sophus::SE3f se3_pose(current_pose);
-        lidar_frame->set_pose(se3_pose);
+        Sophus::SE3f se3_pose(current_pose);  // 将Eigen矩阵转换为Sophus SE3表示
+        lidar_frame->set_pose(se3_pose);      // 设置帧的位姿
         viewer.update_current_frame(lidar_frame);
         viewer.add_trajectory_frame(lidar_frame);
     }
     
-    // Update map points from estimator
+    // ===================================================================
+    // 步骤2：从估计器更新局部地图点
+    // ===================================================================
     if (m_estimator) {
+        // 获取当前关键帧的局部地图点（边缘点和平面点）
         auto local_map = m_estimator->get_local_map();
         if (local_map && !local_map->empty()) {
-            viewer.update_map_points(local_map);
+            viewer.update_map_points(local_map);  // 更新可视化器的地图点显示
         }
         
-        // Check for new keyframes and add to viewer
+        // ===================================================================
+        // 步骤3：检查并添加新的关键帧
+        // ===================================================================
+        // 获取估计器中当前的关键帧总数
         size_t current_keyframe_count = m_estimator->get_keyframe_count();
         if (current_keyframe_count > m_last_keyframe_count) {
-            // Add new keyframes to viewer
+            // 有新的关键帧生成，逐个添加到可视化器
             for (size_t i = m_last_keyframe_count; i < current_keyframe_count; ++i) {
                 auto keyframe = m_estimator->get_keyframe(i);
                 if (keyframe) {
-                    viewer.add_keyframe(keyframe);
+                    viewer.add_keyframe(keyframe);  // 添加关键帧到可视化器（显示为绿色坐标系）
                     spdlog::debug("[PLYPlayer] Added keyframe {} to viewer", keyframe->get_frame_id());
                 }
             }
+            // 更新已添加的关键帧计数
             m_last_keyframe_count = current_keyframe_count;
         }
         
-        // Update last keyframe for local map visualization
+        // ===================================================================
+        // 步骤4：更新最后一个关键帧（用于局部地图可视化）
+        // ===================================================================
         auto last_keyframe = m_estimator->get_keyframe(m_estimator->get_keyframe_count() - 1);
         if (last_keyframe) {
-            viewer.update_last_keyframe(last_keyframe);
+            viewer.update_last_keyframe(last_keyframe);  // 更新参考关键帧，用于显示局部地图点云
         }
         
-        // Update ICP debug clouds if available
+        // ===================================================================
+        // 步骤5：更新ICP调试点云（如果可用）
+        // ===================================================================
+        // 获取ICP优化前后的点云，用于可视化配准效果
         PointCloudConstPtr pre_icp_cloud, post_icp_cloud;
         m_estimator->get_debug_clouds(pre_icp_cloud, post_icp_cloud);
         if (pre_icp_cloud && post_icp_cloud) {
+            // 更新可视化器的调试点云显示（红色=优化前，绿色=优化后）
             viewer.update_icp_debug_clouds(pre_icp_cloud, post_icp_cloud);
         }
     }

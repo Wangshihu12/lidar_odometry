@@ -576,142 +576,262 @@ void PangolinViewer::process_keyboard_input(bool& auto_play, bool& step_mode, bo
 
 // ===== Drawing Methods =====
 
+/**
+ * [功能描述]：绘制3D参考网格
+ * 
+ * 在XY平面（Z=0）上绘制正方形网格，用于提供空间参考和尺度感。
+ * 网格由浅灰色格线和彩色坐标轴组成，适配LiDAR数据的大尺度场景。
+ * 
+ * 网格参数：
+ * - 大小：40m x 40m（-20m到+20m）
+ * - 间隔：1m
+ * - 颜色：浅灰色格线，红色X轴，绿色Y轴
+ */
 void PangolinViewer::draw_grid() {
-    const float grid_size = 20.0f;  // Larger grid for LiDAR scale
-    const float step = 1.0f;
+    const float grid_size = 20.0f;  // 网格半径20米，适配LiDAR场景尺度
+    const float step = 1.0f;        // 网格线间隔1米
     
-    glLineWidth(1.0f);
-    glBegin(GL_LINES);
+    glLineWidth(1.0f);  // 设置线宽为1像素
+    glBegin(GL_LINES);  // 开始绘制线段
     
-    // Grid lines in light gray
-    glColor3f(0.6f, 0.6f, 0.6f);
+    // -----------------------------------------------------------
+    // 绘制浅灰色网格线
+    // -----------------------------------------------------------
+    glColor3f(0.6f, 0.6f, 0.6f);  // 设置为浅灰色
     for (float i = -grid_size; i <= grid_size; i += step) {
-        // X direction lines
-        glVertex3f(i, -grid_size, 0.0f);
-        glVertex3f(i, grid_size, 0.0f);
+        // 沿X方向的网格线（平行于Y轴）
+        glVertex3f(i, -grid_size, 0.0f);  // 线段起点
+        glVertex3f(i, grid_size, 0.0f);   // 线段终点
         
-        // Y direction lines
-        glVertex3f(-grid_size, i, 0.0f);
-        glVertex3f(grid_size, i, 0.0f);
+        // 沿Y方向的网格线（平行于X轴）
+        glVertex3f(-grid_size, i, 0.0f);  // 线段起点
+        glVertex3f(grid_size, i, 0.0f);   // 线段终点
     }
     
-    // Axis lines in different colors
-    glColor3f(1.0f, 0.0f, 0.0f); // X axis in red
-    glVertex3f(-grid_size, 0.0f, 0.0f);
-    glVertex3f(grid_size, 0.0f, 0.0f);
+    // -----------------------------------------------------------
+    // 绘制彩色坐标轴线（覆盖在网格上）
+    // -----------------------------------------------------------
+    glColor3f(1.0f, 0.0f, 0.0f);  // 设置为红色
+    glVertex3f(-grid_size, 0.0f, 0.0f);  // X轴起点
+    glVertex3f(grid_size, 0.0f, 0.0f);   // X轴终点
     
-    glColor3f(0.0f, 1.0f, 0.0f); // Y axis in green
-    glVertex3f(0.0f, -grid_size, 0.0f);
-    glVertex3f(0.0f, grid_size, 0.0f);
+    glColor3f(0.0f, 1.0f, 0.0f);  // 设置为绿色
+    glVertex3f(0.0f, -grid_size, 0.0f);  // Y轴起点
+    glVertex3f(0.0f, grid_size, 0.0f);   // Y轴终点
     
-    glEnd();
-    glLineWidth(1.0f);
+    glEnd();  // 结束线段绘制
+    glLineWidth(1.0f);  // 恢复默认线宽
 }
 
+/**
+ * [功能描述]：绘制世界坐标系的坐标轴
+ * 
+ * 在原点(0,0,0)处绘制三维坐标轴，用于标识世界坐标系的方向和尺度。
+ * 遵循右手坐标系规则：X轴向右（红色），Y轴向前（绿色），Z轴向上（蓝色）
+ * 
+ * 坐标轴参数：
+ * - 长度：由m_coordinate_frame_size控制（通常为1-2米）
+ * - 线宽：由m_coordinate_frame_width控制
+ * - 颜色：RGB标准色（红X、绿Y、蓝Z）
+ */
 void PangolinViewer::draw_coordinate_axes() {
-    glLineWidth(m_coordinate_frame_width);
-    glBegin(GL_LINES);
+    glLineWidth(m_coordinate_frame_width);  // 设置坐标轴线宽（使其更醒目）
+    glBegin(GL_LINES);  // 开始绘制线段
     
-    // X axis - Red
-    glColor3f(1.0f, 0.0f, 0.0f);
-    glVertex3f(0.0f, 0.0f, 0.0f);
-    glVertex3f(m_coordinate_frame_size, 0.0f, 0.0f);
+    // -----------------------------------------------------------
+    // X轴 - 红色（向右）
+    // -----------------------------------------------------------
+    glColor3f(1.0f, 0.0f, 0.0f);  // 纯红色
+    glVertex3f(0.0f, 0.0f, 0.0f);  // 原点
+    glVertex3f(m_coordinate_frame_size, 0.0f, 0.0f);  // X轴正方向
     
-    // Y axis - Green
-    glColor3f(0.0f, 1.0f, 0.0f);
-    glVertex3f(0.0f, 0.0f, 0.0f);
-    glVertex3f(0.0f, m_coordinate_frame_size, 0.0f);
+    // -----------------------------------------------------------
+    // Y轴 - 绿色（向前）
+    // -----------------------------------------------------------
+    glColor3f(0.0f, 1.0f, 0.0f);  // 纯绿色
+    glVertex3f(0.0f, 0.0f, 0.0f);  // 原点
+    glVertex3f(0.0f, m_coordinate_frame_size, 0.0f);  // Y轴正方向
     
-    // Z axis - Blue
-    glColor3f(0.0f, 0.0f, 1.0f);
-    glVertex3f(0.0f, 0.0f, 0.0f);
-    glVertex3f(0.0f, 0.0f, m_coordinate_frame_size);
+    // -----------------------------------------------------------
+    // Z轴 - 蓝色（向上）
+    // -----------------------------------------------------------
+    glColor3f(0.0f, 0.0f, 1.0f);  // 纯蓝色
+    glVertex3f(0.0f, 0.0f, 0.0f);  // 原点
+    glVertex3f(0.0f, 0.0f, m_coordinate_frame_size);  // Z轴正方向
     
-    glEnd();
-    glLineWidth(1.0f);
+    glEnd();  // 结束线段绘制
+    glLineWidth(1.0f);  // 恢复默认线宽
 }
 
+/**
+ * [功能描述]：绘制当前帧的点云
+ * 
+ * 渲染当前LiDAR帧的点云数据，使用基于角度的彩色编码便于识别旋转式LiDAR的扫描方向。
+ * 点云从局部坐标系变换到世界坐标系后进行绘制。
+ * 
+ * 可视化特性：
+ * - 颜色编码：根据点在XY平面的角度着色（蓝色→紫色→红色）
+ * - 坐标变换：局部坐标→世界坐标（使用当前帧的位姿）
+ * - 点大小：由m_point_size控制
+ * 
+ * 颜色方案：
+ * - 0° (后方)：蓝色
+ * - 90° (右侧)：紫色
+ * - 180° (前方)：红色
+ * - 270° (左侧)：紫色
+ */
 void PangolinViewer::draw_point_cloud() {
+    // 检查当前帧是否存在
     if (!m_current_frame) {
-        return;
+        return;  // 无当前帧，跳过绘制
     }
     
+    // 获取已处理的点云数据（滤波和特征提取后）
     auto point_cloud = m_current_frame->get_processed_cloud();
     if (!point_cloud || point_cloud->empty()) {
-        return;
+        return;  // 点云为空，跳过绘制
     }
     
-    // Get the pose transformation matrix to transform points to world coordinates
+    // ===================================================================
+    // 获取位姿变换矩阵：局部坐标系 → 世界坐标系
+    // ===================================================================
+    // 从Sophus::SE3转换为Eigen 4x4矩阵
     Eigen::Matrix4f transform_matrix = m_current_frame->get_pose().matrix().cast<float>();
     
-    // Draw point cloud with angle-based coloring, transformed to world coordinates
-    glPointSize(m_point_size);
+    // ===================================================================
+    // 绘制点云（带角度颜色编码）
+    // ===================================================================
+    glPointSize(m_point_size);  // 设置点的渲染大小
     
-    // Draw with angle-based coloring (0-360 degrees: blue to red)
-    glBegin(GL_POINTS);
+    glBegin(GL_POINTS);  // 开始绘制点
     for (const auto& point : *point_cloud) {
-        // Calculate angle in XY plane using local coordinates (0 to 360 degrees)
-        float angle = atan2(point.y, point.x); // Returns -π to π
-        angle = angle < 0 ? angle + 2.0f * M_PI : angle;      // Convert to 0 to 2π
-        angle += M_PI; // Add 180 degree offset
-        if (angle > 2.0f * M_PI) angle -= 2.0f * M_PI; // Keep in 0-2π range
-        float angle_normalized = angle / (2.0f * M_PI);        // Normalize to [0,1]
+        // -----------------------------------------------------------
+        // 计算点在XY平面的角度（用于颜色编码）
+        // -----------------------------------------------------------
+        // 使用atan2计算角度，返回范围[-π, π]
+        float angle = atan2(point.y, point.x);
+        // 转换到[0, 2π]范围
+        angle = angle < 0 ? angle + 2.0f * M_PI : angle;
+        // 添加180度偏移（调整颜色映射的起始方向）
+        angle += M_PI;
+        // 确保角度保持在[0, 2π]范围内
+        if (angle > 2.0f * M_PI) angle -= 2.0f * M_PI;
+        // 归一化到[0, 1]用于颜色插值
+        float angle_normalized = angle / (2.0f * M_PI);
         
-        // Blue to red coloring: blue (0°) to red (360°)
+        // -----------------------------------------------------------
+        // 设置基于角度的颜色（蓝→紫→红渐变）
+        // -----------------------------------------------------------
+        // R通道：随角度从0增加到1（蓝→红）
+        // G通道：固定为0.2（暗绿色分量，产生紫色过渡）
+        // B通道：随角度从1减少到0（蓝→红）
         glColor3f(angle_normalized, 0.2f, 1.0f - angle_normalized);
         
-        // Transform point to world coordinates for rendering
+        // -----------------------------------------------------------
+        // 变换点到世界坐标系并绘制
+        // -----------------------------------------------------------
+        // 构造齐次坐标（添加w=1用于平移变换）
         Eigen::Vector4f local_point(point.x, point.y, point.z, 1.0f);
+        // 应用4x4变换矩阵（旋转+平移）
         Eigen::Vector4f world_point = transform_matrix * local_point;
+        // 在世界坐标系位置绘制点
         glVertex3f(world_point.x(), world_point.y(), world_point.z());
     }
-    glEnd();
+    glEnd();  // 结束点绘制
     
-    glPointSize(1.0f);
+    glPointSize(1.0f);  // 恢复默认点大小
 }
 
+/**
+ * [功能描述]：绘制指定帧的点云（带透明度效果）
+ * 
+ * 渲染指定LiDAR帧的点云数据，与draw_point_cloud()函数相比，本函数具有以下特点：
+ * 1. 可以绘制任意指定的帧，而不仅是当前帧
+ * 2. 使用更大的点尺寸（5像素），便于区分不同点云层级
+ * 3. 启用透明度（alpha=0.7），用于叠加显示多个点云而不完全遮挡
+ * 4. 适用于绘制关键帧点云、局部地图点云等辅助可视化
+ * 
+ * 应用场景：
+ * - 显示参考关键帧的点云
+ * - 可视化ICP配准中的目标点云
+ * - 叠加显示多个历史帧进行对比
+ * 
+ * @param frame：要绘制的LiDAR帧，包含点云数据和位姿信息
+ */
 void PangolinViewer::draw_point_cloud_with_frame(std::shared_ptr<database::LidarFrame> frame) {
+    // 检查帧指针是否有效
     if (!frame) {
-        return;
+        return;  // 空指针，跳过绘制
     }
     
-    // Use the processed cloud for visualization
+    // 获取已处理的点云数据（滤波和特征提取后）
     auto point_cloud = frame->get_processed_cloud();
     if (!point_cloud || point_cloud->empty()) {
-        return;
+        return;  // 点云为空，跳过绘制
     }
     
-    // Get the pose transformation matrix to transform points to world coordinates
+    // ===================================================================
+    // 获取位姿变换矩阵：局部坐标系 → 世界坐标系
+    // ===================================================================
+    // 从Sophus::SE3转换为Eigen 4x4矩阵
     Eigen::Matrix4f transform_matrix = frame->get_pose().matrix().cast<float>();
     
-    // Draw point cloud with angle-based coloring, transformed to world coordinates
-    glPointSize(5.0f); // Larger than map cloud points
+    // ===================================================================
+    // 设置绘制参数
+    // ===================================================================
+    glPointSize(5.0f);  // 设置较大的点尺寸，比地图点云更显眼
     
-    // Enable alpha blending for transparency
+    // -----------------------------------------------------------
+    // 启用OpenGL透明度混合
+    // -----------------------------------------------------------
+    // 开启混合模式，允许透明度效果
     glEnable(GL_BLEND);
+    // 设置混合函数：源颜色按alpha混合，目标颜色按(1-alpha)混合
+    // 最终颜色 = src_color * alpha + dst_color * (1 - alpha)
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
     
-    // Draw with angle-based coloring (0-360 degrees: blue to red)
-    glBegin(GL_POINTS);
+    // ===================================================================
+    // 绘制点云（带角度颜色编码和透明度）
+    // ===================================================================
+    glBegin(GL_POINTS);  // 开始绘制点
     for (const auto& point : *point_cloud) {
-        // Calculate angle in XY plane using local coordinates (0 to 360 degrees)
-        float angle = atan2(point.y, point.x); // Returns -π to π
-        angle = angle < 0 ? angle + 2.0f * M_PI : angle;      // Convert to 0 to 2π
-        angle += M_PI; // Add 180 degree offset
-        if (angle > 2.0f * M_PI) angle -= 2.0f * M_PI; // Keep in 0-2π range
-        float angle_normalized = angle / (2.0f * M_PI);        // Normalize to [0,1]
+        // -----------------------------------------------------------
+        // 计算点在XY平面的角度（用于颜色编码）
+        // -----------------------------------------------------------
+        // 使用atan2计算角度，返回范围[-π, π]
+        float angle = atan2(point.y, point.x);
+        // 转换到[0, 2π]范围
+        angle = angle < 0 ? angle + 2.0f * M_PI : angle;
+        // 添加180度偏移（调整颜色映射的起始方向）
+        angle += M_PI;
+        // 确保角度保持在[0, 2π]范围内
+        if (angle > 2.0f * M_PI) angle -= 2.0f * M_PI;
+        // 归一化到[0, 1]用于颜色插值
+        float angle_normalized = angle / (2.0f * M_PI);
         
-        // Blue to red coloring: blue (0°) to red (360°)
-        glColor4f(angle_normalized, 0.2f, 1.0f - angle_normalized, 0.7f); // Alpha = 0.7 for transparency
+        // -----------------------------------------------------------
+        // 设置基于角度的半透明颜色（蓝→紫→红渐变）
+        // -----------------------------------------------------------
+        // 使用glColor4f而不是glColor3f，第4个参数是alpha通道
+        // R通道：随角度从0增加到1（蓝→红）
+        // G通道：固定为0.2（暗绿色分量，产生紫色过渡）
+        // B通道：随角度从1减少到0（蓝→红）
+        // Alpha：0.7表示70%不透明度，允许看到后面的点云
+        glColor4f(angle_normalized, 0.2f, 1.0f - angle_normalized, 0.7f);
         
-        // Transform point to world coordinates for rendering
+        // -----------------------------------------------------------
+        // 变换点到世界坐标系并绘制
+        // -----------------------------------------------------------
+        // 构造齐次坐标（添加w=1用于平移变换）
         Eigen::Vector4f local_point(point.x, point.y, point.z, 1.0f);
+        // 应用4x4变换矩阵（旋转+平移）
         Eigen::Vector4f world_point = transform_matrix * local_point;
+        // 在世界坐标系位置绘制点
         glVertex3f(world_point.x(), world_point.y(), world_point.z());
     }
-    glEnd();
+    glEnd();  // 结束点绘制
     
-    glPointSize(1.0f);
+    glPointSize(1.0f);  // 恢复默认点大小
 }
 
 void PangolinViewer::draw_plane_features() {
